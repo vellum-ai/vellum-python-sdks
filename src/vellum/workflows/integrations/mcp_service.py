@@ -106,8 +106,14 @@ class MCPHttpClient:
                     data_content = line[6:]  # Remove 'data: ' prefix
                     if data_content.strip() and data_content != "[DONE]":
                         try:
-                            json_data = json.loads(data_content)
-                            break
+                            message = json.loads(data_content)
+                            if (
+                                isinstance(message, dict)
+                                and message.get("id") == request_data["id"]
+                                and ("result" in message or "error" in message)
+                            ):
+                                json_data = message
+                                break
                         except json.JSONDecodeError:
                             continue
 

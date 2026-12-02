@@ -272,3 +272,34 @@ def test_mcp_service_call_tool_includes_stacktrace_and_raw_data_on_error():
         assert exc_info.value.raw_data["operation"] == "call_tool"
         assert exc_info.value.raw_data["error_type"] == "RuntimeError"
         assert exc_info.value.raw_data["error_message"] == "Tool execution failed"
+
+
+@pytest.mark.parametrize(
+    ("reply", "error"),
+    [
+        ({"id": 1, "result": {"tools": [{"name": "read"}]}}, None),
+        ({"id": 1, "error": {"code": -32603, "message": "listing failed"}}, "listing failed"),
+        (None, "No valid JSON data found in SSE response"),
+    ],
+)
+def test_list_tools_waits_for_its_sse_response(reply, error):
+    messages = [
+        {"method": "notifications/message", "params": {"level": "info", "data": "Loading tools"}},
+        {"id": 1, "method": "ping"},
+        {"id": 2, "result": {"tools": []}},
+    ]
+    if reply is not None:
+        messages.append(reply)
+    body = "".join(f"data: {json.dumps({'jsonrpc': '2.0', **message})}\n\n" for message in messages)
+    response = mock.Mock(headers={"content-type": "text/event-stream"}, text=body)
+
+    async def list_tools():
+        async with MCPHttpClient("https://test.server.com", {}) as client:
+            return await client.list_tools()
+
+    with mock.patch("httpx.AsyncClient.post", new_callable=mock.AsyncMock, return_value=response):
+        if error is not None:
+            with pytest.raises(Exception, match=error):
+                asyncio.run(list_tools())
+        else:
+            assert asyncio.run(list_tools()) == [{"name": "read"}]
